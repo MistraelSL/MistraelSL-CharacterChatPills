@@ -3,7 +3,7 @@
     "display_name": "🐺 MistraelSL Character Chat Pills",
     "description": "Replaces the welcome screen's recent-chat clutter with characters grouped by chat history.",
     "version": "0.8.0",
-    "author": "Zaebalo Menyauje",
+    "author": "MistraelSL",
     "js": "index.js",
     "css": "style.css",
     "module": true,
