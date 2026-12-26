@@ -1,8 +1,8 @@
 {
     "name": "MistraelSL-CharacterChatPills",
     "display_name": "🐺 MistraelSL Character Chat Pills",
-    "description": "Replaces the welcome screen's recent-chat clutter with characters grouped by chat history.",
-    "version": "0.8.0",
+    "description": "Character library, chat switcher, in-chat search and chat controls for SillyTavern.",
+    "version": "0.9.2",
     "author": "MistraelSL",
     "js": "index.js",
     "css": "style.css",

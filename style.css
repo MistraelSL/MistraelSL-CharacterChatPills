@@ -1065,6 +1065,113 @@
     }
 }
 
+/* The toolbar is scoped in its shadow root. Keep the sidebar in the theme. */
+@layer ccpToolbar {
+    :is(.character-chat-pills-container,#character-chat-pills-overlay) :is(button,input,[role="button"]):not(:disabled) {
+        pointer-events:auto !important;
+    }
+    #sheld:has(> ms-ccp-toolbar) {
+        display:flex !important;
+        flex-direction:column !important;
+    }
+    #sheld:has(> ms-ccp-toolbar) > #chat {
+        flex:1 1 auto !important;
+        min-height:0 !important;
+    }
+    #extensionSideBar[data-ccp] {
+        --ccp-line:var(--SmartThemeBorderColor, #ffffff35);
+        --ccp-fill:var(--SmartThemeBlurTintColor, #202127ed);
+        --ccp-mark:color-mix(in srgb,var(--SmartThemeQuoteColor,#9fbdfa) 20%, transparent);
+        color:var(--SmartThemeBodyColor, #eee) !important;
+        font:inherit !important;
+        font-size:calc(var(--mainFontSize,16px) * .9) !important;
+        border:1px solid var(--ccp-line) !important;
+        background:var(--ccp-fill) !important;
+        backdrop-filter:blur(var(--SmartThemeBlurStrength,12px)) !important;
+        box-sizing:border-box !important;
+        pointer-events:auto !important;
+        display:flex !important;
+        text-shadow:none !important;
+        isolation:isolate !important;
+    }
+    #extensionSideBar[data-ccp][hidden], [data-ccp] [hidden] {display:none !important}
+    [data-ccp] :is(button,input,select) {
+        margin:0 !important;
+        position:relative !important;
+        box-sizing:border-box !important;
+        min-width:0 !important;
+        font:inherit !important;
+        color:inherit !important;
+        background-color:transparent !important;
+        border:0 !important;
+        box-shadow:none !important;
+        pointer-events:auto !important;
+        cursor:pointer !important;
+        height:34px !important;
+        min-height:0 !important;
+        padding:0 4px !important;
+        border-radius:6px !important;
+        white-space:nowrap !important;
+        text-overflow:ellipsis !important;
+        overflow:hidden !important;
+    }
+    [data-ccp] input {cursor:text !important; width:100% !important}
+    [data-ccp] option {color:CanvasText !important;background:Canvas !important}
+    [data-ccp] select {appearance:auto !important;background-image:none !important;opacity:.85 !important}
+    [data-ccp] :is(button,select):hover,[data-ccp] :is([aria-expanded=true],[aria-current=true]){
+        background-color:var(--ccp-mark) !important;
+    }
+    [data-ccp] :focus-visible {outline:2px solid currentColor !important;outline-offset:-2px !important}
+    [data-ccp] button:disabled {opacity:.4 !important; cursor:default !important}
+    [data-ccp] .ccp-icon {
+        display:grid !important;place-items:center !important;
+        width:30px !important;flex:0 0 30px !important;opacity:.78;
+    }
+    [data-ccp] .ccp-icon:hover {opacity:1}
+    [data-ccp] .ccp-icon i {pointer-events:none !important}
+    #extensionSideBar[data-ccp] {
+        position:fixed !important;
+        top:calc(var(--topBarBlockSize,44px) + 10px);
+        left:10px;
+        width:min(340px,calc(100vw - 20px)) !important;
+        height:min(64dvh,640px) !important;
+        max-height:calc(100dvh - var(--topBarBlockSize,44px) - 20px) !important;
+        flex-direction:column !important;
+        z-index:3000 !important;
+        border-radius:12px !important;
+        box-shadow:0 6px 24px #0003 !important;
+        overflow:hidden !important;
+        padding:6px !important;
+        gap:4px !important;
+    }
+    #extensionSideBar[data-ccp] .ccp-grip {
+        display:flex;align-items:center;justify-content:space-between;
+        cursor:grab;touch-action:none;user-select:none;padding-left:7px;
+    }
+    #extensionSideBar[data-ccp] > :is(input,button,.ccp-grip) {flex-shrink:0 !important}
+    #extensionSideBar[data-ccp] #extensionSideBarContainer {
+        display:flex;flex-direction:column;flex:1;gap:3px;overflow:auto;overscroll-behavior:contain;
+    }
+    #extensionSideBar[data-ccp] .sideBarItem {
+        height:auto !important;flex:none !important;
+        padding:7px 9px !important;text-align:start !important;
+        border:1px solid var(--ccp-line) !important;border-radius:10px !important;
+    }
+    #extensionSideBar[data-ccp] :is(.chatNameContainer,.chatMessageContainer) {
+        display:flex;justify-content:space-between;align-items:baseline;gap:6px;
+    }
+    #extensionSideBar[data-ccp] :is(.chatName,.chatMessage){overflow:hidden;text-overflow:ellipsis}
+    #extensionSideBar[data-ccp] .chatMessageContainer {font-size:.9em;opacity:.8}
+    #extensionSideBar[data-ccp] small {flex:none}
+    @media(pointer:coarse) {
+        [data-ccp] :is(.ccp-icon,input,select) {height:40px !important}
+    }
+}
+::highlight(mistraelsl-match) {
+    background-color: #ffda7c;
+    color: #242025;
+}
+
 @supports not (backdrop-filter: blur(1px)) {
     .character-chat-modal-overlay {
         backdrop-filter: none;

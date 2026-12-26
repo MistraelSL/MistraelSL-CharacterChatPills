@@ -1,3 +1,5 @@
+import { mountChatBar } from './chat-bar.js';
+
 const EXTENSION_NAME = 'MistraelSL Character Chat Pills';
 const PANEL_CLASS = 'character-chat-pills';
 const MAX_RECENT_CHATS = 5000;
@@ -95,9 +97,11 @@ const I18N = {
 };
 
 function getLanguage() {
+    const htmlLanguage = document.documentElement.lang.toLowerCase();
+    if (htmlLanguage.startsWith('ru')) return 'ru';
+    if (htmlLanguage.startsWith('en')) return 'en';
     const context = globalThis.SillyTavern?.getContext?.();
     const tavernLanguages = [
-        document.documentElement.lang,
         context?.getCurrentLocale?.(),
         context?.locale,
         context?.language,
@@ -118,9 +122,13 @@ function t(key, values = {}) {
     return text;
 }
 
-let renderGeneration = 0;
 let csrfToken = null;
 let recentChatsCache = null;
+let recentRequest;
+function invalidateRecent() {
+    recentChatsCache = null;
+    recentRequest = null;
+}
 let recentChatsCachedAt = 0;
 let namedChatCreationInProgress = false;
 let scriptModulePromise = null;
@@ -225,13 +233,24 @@ async function getRecentChats(force = false) {
         return recentChatsCache;
     }
 
-    const response = await fetchApi('/api/chats/recent', { max: MAX_RECENT_CHATS, pinned: [] });
-
-    if (!response.ok) throw new Error(t('recentFailed', { status: response.status }));
-    const chats = await response.json();
-    recentChatsCache = Array.isArray(chats) ? chats : [];
-    recentChatsCachedAt = Date.now();
-    return recentChatsCache;
+    if (recentRequest) return recentRequest;
+    const pending = fetchApi('/api/chats/recent', { max: MAX_RECENT_CHATS, pinned: [] })
+        .then(async response => {
+            if (!response.ok) throw new Error(t('recentFailed', { status: response.status }));
+            const data = await response.json();
+            const chats = Array.isArray(data) ? data : [];
+            if (pending === recentRequest) {
+                recentChatsCache = chats;
+                recentChatsCachedAt = Date.now();
+            }
+            return chats;
+        });
+    recentRequest = pending;
+    try {
+        return await pending;
+    } finally {
+        if (recentRequest === pending) recentRequest = null;
+    }
 }
 
 function toTimestamp(value) {
@@ -294,6 +313,7 @@ function groupChatsByCharacter(chats, characters) {
                 character,
                 chats: [],
                 latestTimestamp: 0,
+                searchName: String(character.name || '').toLocaleLowerCase(),
                 latestChat: '',
                 latestMessage: '',
             };
@@ -442,7 +462,7 @@ function createCharacterPill(entry, isArchiveView = false) {
     caption.append(name, date);
 
     pill.append(avatar, caption, count, pin, archiveButton);
-    pill.addEventListener('click', () => openCharacterChats(entry));
+    pill.addEventListener('click', () => openCharacterChats(entry, pill.closest('.character-chat-pills-container')));
     return pill;
 }
 
@@ -497,7 +517,7 @@ async function renameChatFile(entry, chat, requestedName) {
     if (result.error) throw new Error(t('renameRejected'));
     const finalName = result.sanitizedFileName || newName;
     chat.file_name = `${finalName}.jsonl`;
-    recentChatsCache = null;
+    invalidateRecent();
     await syncRenamedChatState(entry, oldName, oldFile, finalName);
     return finalName;
 }
@@ -534,7 +554,7 @@ async function syncRenamedChatState(entry, oldName, oldFile, newName) {
             }
         }
 
-        const eventTypes = context?.eventTypes;
+        const eventTypes = context?.eventTypes ?? context?.event_types;
         if (typeof context?.eventSource?.emit === 'function' && eventTypes?.CHAT_RENAMED) {
             await context.eventSource.emit(eventTypes.CHAT_RENAMED, {
                 avatarId: entry.avatar,
@@ -630,7 +650,7 @@ async function importChatFile(entry) {
                 chat: data,
                 force: true,
             });
-            recentChatsCache = null;
+            invalidateRecent();
 
             const root = document.querySelector('.character-chat-detail, .character-chat-modal');
             if (root) await refreshVisibleChatList(entry, root);
@@ -708,7 +728,7 @@ async function deleteChat(entry, chat, row) {
             throw new Error(t('requestFailed', { status: 'delete' }));
         }
 
-        recentChatsCache = null;
+        invalidateRecent();
         favoriteChats.delete(getChatKey(entry.avatar, chat.file_name));
         saveStringSet(FAVORITE_CHATS_KEY, favoriteChats);
         archivedChats.delete(getChatKey(entry.avatar, chat.file_name));
@@ -737,7 +757,7 @@ async function deleteChat(entry, chat, row) {
                             chat: backup,
                             force: true,
                         });
-                        recentChatsCache = null;
+                        invalidateRecent();
                         await refreshVisibleChatList(entry, root);
                         toastr.success(t('chatRestored'), EXTENSION_NAME);
                     } catch (error) {
@@ -1086,41 +1106,33 @@ function createIconButton(icon, label, className = '') {
     return button;
 }
 
-function getFilteredEntries(entries, search, filter, view = 'library') {
-    const query = search.trim().toLocaleLowerCase();
-    let result = entries.filter(entry => !query || (entry.character.name || '').toLocaleLowerCase().includes(query));
-    // Archive is visual-only: nothing moves on disk, archived characters just
-    // leave the library view (and only they show up in the archive view).
-    result = result.filter(entry => view === 'archive' ? archivedCharacters.has(entry.avatar) : !archivedCharacters.has(entry.avatar));
-
-    if (filter === 'frequent') {
-        result = [...result].sort((a, b) => b.chats.length - a.chats.length || b.latestTimestamp - a.latestTimestamp);
-    } else if (filter === 'active') {
-        const weekAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
-        result = result.filter(entry => entry.latestTimestamp >= weekAgo);
-    }
-
-    return result.sort((a, b) => {
-        const pinnedDifference = Number(pinnedCharacters.has(b.avatar)) - Number(pinnedCharacters.has(a.avatar));
-        if (pinnedDifference) return pinnedDifference;
-        if (filter === 'frequent') return b.chats.length - a.chats.length || b.latestTimestamp - a.latestTimestamp;
-        return b.latestTimestamp - a.latestTimestamp;
-    });
-}
-
 function renderCharacterCollection(list, entries, state) {
-    const filtered = getFilteredEntries(entries, state.search, state.filter, state.view);
+    const query = state.search.trim().toLocaleLowerCase();
+    const archived = state.view === 'archive';
+    const weekAgo = Date.now() - 7 * 86400000;
+    const filtered = entries.filter(entry =>
+        archivedCharacters.has(entry.avatar) === archived &&
+        (state.filter !== 'active' || entry.latestTimestamp >= weekAgo) &&
+        (!query || entry.searchName.includes(query)));
+    filtered.sort((a, b) => Number(pinnedCharacters.has(b.avatar)) - Number(pinnedCharacters.has(a.avatar))
+        || (state.filter === 'frequent' ? b.chats.length - a.chats.length : 0)
+        || b.latestTimestamp - a.latestTimestamp);
     list.dataset.density = state.density;
-
-    const fragment = document.createDocumentFragment();
-    filtered.forEach((entry) => {
-        const pill = createCharacterPill(entry, state.view === 'archive');
-        fragment.appendChild(pill);
-    });
-
-    list.replaceChildren(fragment);
     if (!filtered.length) {
-        showEmptyState(list, state.view === 'archive' && !archivedCharacters.size ? t('archiveEmpty') : t('noCharacters'));
+        showEmptyState(list, archived && !archivedCharacters.size ? t('archiveEmpty') : t('noCharacters'));
+        return;
+    }
+    const nodes = filtered.map(entry => {
+        const pinned = pinnedCharacters.has(entry.avatar);
+        let card = state.cards.get(entry);
+        if (!card || card.pinned !== pinned || card.archived !== archived) {
+            card = { pinned, archived, node: createCharacterPill(entry, archived) };
+            state.cards.set(entry, card);
+        }
+        return card.node;
+    });
+    if (nodes.length !== list.childElementCount || nodes.some((node, i) => list.children[i] !== node)) {
+        list.replaceChildren(...nodes);
     }
 }
 
@@ -1140,6 +1152,7 @@ function renderCharacterBrowser(container, entries) {
         search: '',
         filter: 'recent',
         view: lastBrowserView,
+        cards: new WeakMap(),
         density: localStorage.getItem('MistraelSL_CharacterChatPills_density')
             || localStorage.getItem('CharacterChatPills_density')
             || 'shelf',
@@ -1270,8 +1283,7 @@ function createInlineChatRow(entry, chat) {
     return row;
 }
 
-async function openCharacterChats(entry) {
-    const container = document.querySelector('.character-chat-pills-container');
+async function openCharacterChats(entry, container) {
     if (!container) {
         await openCharacterChatsModal(entry);
         return;
@@ -1283,6 +1295,7 @@ async function openCharacterChats(entry) {
 
     container.replaceChildren();
     container.className = 'character-chat-pills-container character-chat-detail';
+    delete container._refreshCharacters;
 
     const header = document.createElement('header');
     header.className = 'character-chat-detail-header';
@@ -1347,6 +1360,7 @@ async function openCharacterChats(entry) {
         showEmptyState(list, t('loadingCharacters'));
         try {
             const entries = groupChatsByCharacter(await getRecentChats(), context?.characters || []);
+            if (!list.isConnected) return;
             if (title) title.textContent = t('charactersWithChats');
             renderCharacterBrowser(container, entries);
         } catch (error) {
@@ -1397,12 +1411,10 @@ async function replaceRecentChats(welcomePanel) {
     container.appendChild(loading);
     welcomeRecent.replaceChildren(container);
 
-    const generation = ++renderGeneration;
-
     try {
         const context = SillyTavern?.getContext?.();
         const entries = groupChatsByCharacter(await getRecentChats(), context?.characters || []);
-        if (generation !== renderGeneration || !welcomePanel.isConnected) return;
+        if (!container.isConnected) return;
 
         renderCharacterBrowser(container, entries);
     } catch (error) {
@@ -1417,62 +1429,6 @@ function scanWelcomePanels(root = document) {
     root.querySelectorAll?.('.welcomePanel').forEach(panel => void replaceRecentChats(panel));
 }
 
-function hasOpenChat() {
-    const context = globalThis.SillyTavern?.getContext?.();
-    return context?.characterId !== undefined
-        || Boolean(context?.groupId ?? context?.selectedGroup)
-        || Boolean(context?.getCurrentChatId?.());
-}
-
-function syncTopCloseButton() {
-    const button = document.getElementById('mistraelsl-close-chat-button');
-    if (!button) return;
-
-    const label = t('closeChat');
-    button.title = label;
-    button.setAttribute('aria-label', label);
-    button.hidden = !hasOpenChat();
-}
-
-function closeChatFromTopBar() {
-    const nativeButtons = document.querySelectorAll('#option_close_chat');
-    const nativeButton = nativeButtons[nativeButtons.length - 1];
-    if (nativeButton instanceof HTMLElement) nativeButton.click();
-}
-
-function installTopCloseButton() {
-    if (document.getElementById('mistraelsl-close-chat-button')) {
-        syncTopCloseButton();
-        return;
-    }
-
-    const topHolder = document.getElementById('top-settings-holder');
-    if (!topHolder) return;
-
-    const aiConfigButton = document.getElementById('ai-config-button');
-    if (!aiConfigButton || aiConfigButton.parentElement !== topHolder) return;
-
-    const wrapper = document.createElement('div');
-    wrapper.id = 'mistraelsl-close-chat-button';
-    wrapper.className = 'drawer mistraelsl-close-chat-button';
-    wrapper.hidden = true;
-    wrapper.innerHTML = `
-        <div class="drawer-toggle drawer-header">
-            <div class="drawer-icon fa-solid fa-xmark fa-fw closedIcon interactable" tabindex="0" role="button"></div>
-        </div>
-    `;
-    wrapper.addEventListener('click', event => {
-        event.preventDefault();
-        event.stopPropagation();
-        closeChatFromTopBar();
-    });
-
-    // Insert as a native top-bar drawer immediately before AI Configuration.
-    // This lets SillyTavern's own layout and theme spacing control the button.
-    topHolder.insertBefore(wrapper, aiConfigButton);
-    syncTopCloseButton();
-}
-
 /**
  * Migrates our localStorage keys when characters or chats are renamed outside
  * this extension, so pins and favorites survive. Listens only, never emits.
@@ -1480,7 +1436,7 @@ function installTopCloseButton() {
 function subscribeToNativeEvents() {
     const context = globalThis.SillyTavern?.getContext?.();
     const eventSource = context?.eventSource;
-    const eventTypes = context?.eventTypes;
+    const eventTypes = context?.eventTypes ?? context?.event_types;
     if (typeof eventSource?.on !== 'function' || !eventTypes) return;
 
     if (eventTypes.CHARACTER_RENAMED) {
@@ -1534,8 +1490,12 @@ function subscribeToNativeEvents() {
 
 function initialize() {
     scanWelcomePanels();
-    installTopCloseButton();
     subscribeToNativeEvents();
+    const chat = document.getElementById('chat');
+    const syncBar = mountChatBar(chat, {
+        getLanguage, getScriptModule, fetchCharacterChats, askForName, confirmAction, invalidateRecent,
+        isArchivedChat, isFavoriteChat, getChatTimestamp,
+    });
 
     let activeLanguage = getLanguage();
     const updateLanguage = () => {
@@ -1550,32 +1510,23 @@ function initialize() {
             welcomeRecent?.classList.remove(PANEL_CLASS);
             void replaceRecentChats(panel);
         });
-        syncTopCloseButton();
+        syncBar();
     };
     const languageObserver = new MutationObserver(updateLanguage);
     languageObserver.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ['lang'],
     });
-    // Also re-syncs the top-bar close button: opening a character without any
-    // chat history produces no #chat mutations for the observer to catch.
-    setInterval(() => {
-        updateLanguage();
-        syncTopCloseButton();
-    }, 1000);
-
+    if (!chat) return;
     const observer = new MutationObserver(mutations => {
         for (const mutation of mutations) {
-            mutation.addedNodes.forEach(node => {
+            for (const node of mutation.addedNodes) {
                 if (node instanceof Element) scanWelcomePanels(node);
-            });
+            }
         }
-        installTopCloseButton();
-        syncTopCloseButton();
+        syncBar();
     });
-
-    const chatRoot = document.getElementById('chat') || document.body;
-    observer.observe(chatRoot, { childList: true, subtree: false });
+    observer.observe(chat, { childList: true });
 }
 
 if (document.readyState === 'loading') {
