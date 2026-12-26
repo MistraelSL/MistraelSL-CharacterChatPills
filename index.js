@@ -133,7 +133,6 @@ let scriptModulePromise = null;
  */
 function getScriptModule() {
     scriptModulePromise ??= import('../../../../script.js').catch(error => {
-        console.warn(`${EXTENSION_NAME}: native script.js API is unavailable`, error);
         scriptModulePromise = null;
         return null;
     });
@@ -545,7 +544,7 @@ async function syncRenamedChatState(entry, oldName, oldFile, newName) {
             });
         }
     } catch (error) {
-        console.warn(`${EXTENSION_NAME}: failed to sync native state after rename`, error);
+        globalThis.toastr?.warning?.('Обновите список чатов после переименования.', EXTENSION_NAME);
     }
 }
 
@@ -573,7 +572,6 @@ async function downloadChat(entry, chat) {
         setTimeout(() => URL.revokeObjectURL(url), 60000);
         if (typeof toastr !== 'undefined') toastr.success(t('chatDownloaded'), EXTENSION_NAME);
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to download chat`, error);
         if (typeof toastr !== 'undefined') toastr.error(error.message, EXTENSION_NAME);
     }
 }
@@ -599,7 +597,6 @@ async function importChatFile(entry) {
                 const text = (await file.text()).replace(/^\uFEFF/, '');
                 data = text.trim().split('\n').map(line => line.trim()).filter(Boolean).map(line => JSON.parse(line));
             } catch (parseError) {
-                console.error(`${EXTENSION_NAME}: import parse error`, parseError);
                 throw new Error(t('importInvalid'));
             }
             if (!data.length || data.some(item => !item || typeof item !== 'object' || Array.isArray(item))) {
@@ -639,7 +636,6 @@ async function importChatFile(entry) {
             if (root) await refreshVisibleChatList(entry, root);
             if (typeof toastr !== 'undefined') toastr.success(t('chatImported', { name }), EXTENSION_NAME);
         } catch (error) {
-            console.error(`${EXTENSION_NAME}: failed to import chat`, error);
             if (typeof toastr !== 'undefined') toastr.error(error.message || t('importFailed'), EXTENSION_NAME);
         }
     };
@@ -671,7 +667,6 @@ async function renameChat(entry, chat, row) {
         if (name) name.textContent = finalName;
         if (typeof toastr !== 'undefined') toastr.success(t('chatRenamed'), EXTENSION_NAME);
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to rename chat`, error);
         if (typeof toastr !== 'undefined') toastr.error(error.message, EXTENSION_NAME);
     }
 }
@@ -746,14 +741,12 @@ async function deleteChat(entry, chat, row) {
                         await refreshVisibleChatList(entry, root);
                         toastr.success(t('chatRestored'), EXTENSION_NAME);
                     } catch (error) {
-                        console.error(`${EXTENSION_NAME}: failed to restore chat`, error);
                         toastr.error(t('restoreFailed'), EXTENSION_NAME);
                     }
                 },
             });
         }
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to delete chat`, error);
         if (typeof toastr !== 'undefined') toastr.error(error.message, EXTENSION_NAME);
     }
 }
@@ -776,7 +769,6 @@ function filterChatRows(list, query) {
 
 function refreshChatListSafely(entry, root) {
     refreshVisibleChatList(entry, root).catch(error => {
-        console.error(`${EXTENSION_NAME}: failed to refresh chat list`, error);
         if (typeof toastr !== 'undefined') toastr.error(t('loadChatsFailedShort'), EXTENSION_NAME);
     });
 }
@@ -863,7 +855,6 @@ async function createNamedChat(entry) {
                 }
             }
         } catch (error) {
-            console.error(`${EXTENSION_NAME}: failed to create named chat`, error);
             if (typeof toastr !== 'undefined') toastr.error(error.message, EXTENSION_NAME);
         }
     } finally {
@@ -886,7 +877,6 @@ async function openExactChat(entry, fileName) {
         }
         await context.openCharacterChat(chatName);
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to open chat`, error);
         if (typeof toastr !== 'undefined') {
             toastr.error(error.message, EXTENSION_NAME);
         }
@@ -1081,7 +1071,6 @@ async function openCharacterChatsModal(entry, archivedOnly = false) {
 
         search.addEventListener('input', () => filterChatRows(list, search.value));
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to load character chats`, error);
         subtitle.textContent = t('loadChatsFailedShort');
         showEmptyState(list, t('loadChatsFailed'));
     }
@@ -1361,7 +1350,6 @@ async function openCharacterChats(entry) {
             if (title) title.textContent = t('charactersWithChats');
             renderCharacterBrowser(container, entries);
         } catch (error) {
-            console.error(`${EXTENSION_NAME}: failed to restore character browser`, error);
             showEmptyState(list, t('returnFailed'));
         }
     };
@@ -1378,7 +1366,6 @@ async function openCharacterChats(entry) {
 
         search.addEventListener('input', () => filterChatRows(list, search.value));
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to load character chats`, error);
         summary.textContent = t('loadChatsFailedShort');
         showEmptyState(list, t('loadChatsFailed'));
     }
@@ -1419,7 +1406,6 @@ async function replaceRecentChats(welcomePanel) {
 
         renderCharacterBrowser(container, entries);
     } catch (error) {
-        console.error(`${EXTENSION_NAME}: failed to build character list`, error);
         showEmptyState(loading, t('loadCharactersFailed'));
     }
 }
@@ -1590,7 +1576,6 @@ function initialize() {
 
     const chatRoot = document.getElementById('chat') || document.body;
     observer.observe(chatRoot, { childList: true, subtree: false });
-    console.info(`${EXTENSION_NAME}: loaded`);
 }
 
 if (document.readyState === 'loading') {
