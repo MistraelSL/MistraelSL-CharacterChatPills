@@ -2,7 +2,7 @@
     "name": "MistraelSL-CharacterChatPills",
     "display_name": "🐺 MistraelSL Character Chat Pills",
     "description": "Character library, chat switcher, in-chat search and chat controls for SillyTavern.",
-    "version": "0.9.2",
+    "version": "0.10.1",
     "author": "MistraelSL",
     "js": "index.js",
     "css": "style.css",

@@ -1,4 +1,6 @@
 /* Copyright (c) 2026 MistraelSL. All rights reserved. See LICENSE. */
+import { openHistory } from './history.js';
+
 const labels = {
     chats: ['Чаты', 'Chats'], manager: ['Управление чатами', 'Manage chats'],
     find: ['Поиск в загруженных сообщениях', 'Search loaded messages'],
@@ -126,15 +128,15 @@ const toolbarStyles = `
 }
 :host::before,:host::after,[hidden]{display:none!important;content:none!important}
 *{box-sizing:border-box}
-#extensionTopBar,#extensionConnectionProfiles {
+#msCcpBar,#msCcpProfiles {
     display:flex;align-items:center;width:100%;gap:3px;
     background:var(--fill);border:1px solid var(--line);backdrop-filter:blur(12px);
 }
-#extensionTopBar {
+#msCcpBar {
     position:relative;z-index:1;min-height:40px;padding:2px 6px;
     flex-wrap:wrap;border-radius:10px 10px 0 0;container-type:inline-size;
 }
-:host([data-moving]) #extensionTopBar {padding-right:32px}
+:host([data-moving]) #msCcpBar {padding-right:32px}
 button,input,select {
     margin:0;padding:0 4px;min-width:0;height:34px;
     font:inherit;color:inherit;background:transparent;cursor:pointer;
@@ -154,17 +156,17 @@ input {width:100%;cursor:text}
 input::placeholder {font-style:italic;opacity:.6;color:inherit}
 .ccp-search,.ccp-actions,.ccp-nav {display:flex;align-items:center;min-width:0}
 .ccp-switch {flex:1 1 0;min-width:0;position:relative}
-#extensionTopBarChatName {
+#msCcpBarChatName {
     display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;
     padding:0 7px;text-align:left;opacity:.9;
 }
-#extensionTopBarChatName span,.ccp-choice span {
+#msCcpBarChatName span,.ccp-choice span {
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;
 }
-#extensionTopBarChatName svg {width:13px;height:13px;flex:none}
-#extensionTopBarChatName[aria-expanded=true] svg {transform:rotate(180deg)}
-#extensionTopBarChatName[aria-expanded=false] {background:transparent}
-#extensionTopBarChatName[data-dismissed] {outline:none}
+#msCcpBarChatName svg {width:13px;height:13px;flex:none}
+#msCcpBarChatName[aria-expanded=true] svg {transform:rotate(180deg)}
+#msCcpBarChatName[aria-expanded=false] {background:transparent}
+#msCcpBarChatName[data-dismissed] {outline:none}
 .ccp-options {
     position:absolute;z-index:2;left:0;top:calc(100% + 5px);
     width:min(430px,max(100%,230px),calc(100cqw - 84px));
@@ -190,12 +192,12 @@ input::placeholder {font-style:italic;opacity:.6;color:inherit}
     backdrop-filter:blur(16px);font-size:13px;
 }
 .ccp-notice {padding:8px;pointer-events:none}
-#extensionConnectionProfiles {
+#msCcpProfiles {
     min-height:32px;border-radius:0 0 10px 10px;
     padding:1px 10px;border-top:0;gap:10px;
 }
-#extensionConnectionProfiles select {height:30px}
-#extensionConnectionProfiles .offline {opacity:.6;font-style:italic}
+#msCcpProfiles select {height:30px}
+#msCcpProfiles .offline {opacity:.6;font-style:italic}
 @container (max-width:520px) {
     .ccp-search {flex:1 1 60px;order:1}
     .ccp-actions {order:2}
@@ -203,7 +205,7 @@ input::placeholder {font-style:italic;opacity:.6;color:inherit}
     button {flex-basis:36px;height:38px}
 }
 @media (pointer:coarse) {
-    button,input,select,#extensionConnectionProfiles select {height:40px}
+    button,input,select,#msCcpProfiles select {height:40px}
 }
 `;
 
@@ -277,9 +279,9 @@ export function mountChatBar(chat, api) {
     const shell = chat?.parentElement;
     if (!shell || document.getElementById('extensionTopBar')) return () => {};
     const context = () => globalThis.SillyTavern?.getContext?.() || {};
-    const bar = frame('extensionTopBar');
-    const profiles = frame('extensionConnectionProfiles');
-    const side = frame('extensionSideBar');
+    const bar = frame('msCcpBar');
+    const profiles = frame('msCcpProfiles');
+    const side = frame('msCcpSidebar');
     const fields = {};
     const get = key => fields[key];
     const label = id => labels[id][api.getLanguage() === 'ru' ? 0 : 1];
@@ -291,12 +293,12 @@ export function mountChatBar(chat, api) {
 
     for (const [key,[suffix,icon]] of Object.entries(iconButtons)) {
         const button = fields[key] = makeIcon(icon);
-        button.id = 'extensionTopBar'+suffix;
+        button.id = 'msCcpBar'+suffix;
     }
     const switcher = document.createElement('div');
     switcher.className = 'ccp-switch';
     const names = document.createElement('button');
-    names.id = 'extensionTopBarChatName';
+    names.id = 'msCcpBarChatName';
     names.type = 'button';
     names.setAttribute('role','combobox');
     names.setAttribute('aria-expanded','false');
@@ -312,7 +314,7 @@ export function mountChatBar(chat, api) {
     switcher.append(names,optionsBox);
     const search = document.createElement('div');
     search.className = 'ccp-search';
-    search.innerHTML = '<input id="extensionTopBarSearchInput" type="search" maxlength="256" autocomplete="off"><div class="ccp-nav" hidden><output></output></div>';
+    search.innerHTML = '<input id="msCcpBarSearchInput" type="search" maxlength="256" autocomplete="off"><div class="ccp-nav" hidden><output></output></div>';
     fields.query = search.firstElementChild;
     fields.navigation = search.lastElementChild;
     fields.count = fields.navigation.firstElementChild;
@@ -322,16 +324,36 @@ export function mountChatBar(chat, api) {
     const clearSearch = messageSearch(chat,get);
     const actions = document.createElement('div');
     actions.className = 'ccp-actions';
-    actions.append(fields.manager,fields.create,fields.rename,fields.remove,fields.close);
+    actions.append(fields.manager,fields.create,fields.rename,fields.remove);
+    const closeHost = document.createElement('ms-ccp-close');
+    const closeRoot = closeHost.attachShadow({mode:'open'});
+    const closeStyle = document.createElement('style');
+    closeStyle.textContent = `
+        :host {all:initial!important;display:grid!important;place-items:center!important;
+            width:clamp(24px,6vw,42px)!important;height:100%!important;flex:0 1 42px!important;
+            align-self:center!important;pointer-events:auto!important;color:var(--SmartThemeBodyColor,#eee)!important}
+        button{display:grid;place-items:center;height:100%;width:100%;min-height:26px;
+            padding:0;border:none;background:none;color:inherit;opacity:.65;cursor:pointer}
+        svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+        button:hover,button:focus-visible{opacity:1;color:var(--SmartThemeQuoteColor,#baa7fb)}
+    `;
+    closeRoot.append(closeStyle,fields.close);
+    function placeClose() {
+        const top = document.getElementById('top-settings-holder');
+        const anchor = document.getElementById('ai-config-button');
+        if (top && anchor?.parentElement === top) {
+            if (closeHost.nextElementSibling !== anchor) top.insertBefore(closeHost,anchor);
+        } else if (closeHost.parentNode !== actions) actions.append(closeHost);
+    }
     bar.append(fields.chats,fields.profiles,switcher,search,actions);
-    profiles.innerHTML = '<i class="fa-solid fa-plug" aria-hidden="true"></i><select id="extensionConnectionProfilesSelect"></select><span id="extensionConnectionProfilesStatus"></span>';
+    profiles.innerHTML = '<i class="fa-solid fa-plug" aria-hidden="true"></i><select id="msCcpProfilesSelect"></select><span id="msCcpProfilesStatus"></span>';
     profiles.firstElementChild.replaceWith(toolbarIcon('plug'));
     const profile = profiles.querySelector('select');
-    side.innerHTML = '<div class="ccp-grip"><strong></strong></div><input type="search" autocomplete="off"><div id="extensionSideBarContainer"></div><button type="button" class="ccp-archive"></button>';
+    side.innerHTML = '<div class="ccp-grip"><strong></strong></div><input type="search" autocomplete="off"><div id="msCcpSidebarContainer"></div><button type="button" class="ccp-archive"></button>';
     const grip = side.firstElementChild;
     const dismiss = makeIcon('times',true);
     grip.append(dismiss);
-    const rows = side.querySelector('#extensionSideBarContainer');
+    const rows = side.querySelector('#msCcpSidebarContainer');
     const filter = side.querySelector('input');
     const archive = side.lastElementChild;
     const position = makeDraggable(side,grip);
@@ -352,6 +374,7 @@ export function mountChatBar(chat, api) {
         clearTimeout(timer);
         closeChoices();
         notice.hidden = profiles.hidden = side.hidden = true;
+        closeHost.remove();
         toolbar.remove();
         side.remove();
     }
@@ -431,8 +454,8 @@ export function mountChatBar(chat, api) {
 
     function record(row, ctx) {
         const name = String(row.file_name).replace(/\.jsonl$/i,'');
-        const entry = {avatar:ctx.characters?.[ctx.characterId]?.avatar};
-        const marked = fn => !ctx.groupId && (fn(entry,{file_name:name}) || fn(entry,{file_name:name+'.jsonl'}));
+        const entry = {avatar:ctx.groupId ? 'group:'+ctx.groupId : ctx.characters?.[ctx.characterId]?.avatar};
+        const marked = fn => (fn(entry,{file_name:name}) || fn(entry,{file_name:name+'.jsonl'}));
         return {name, key:name.toLocaleLowerCase(), star:marked(api.isFavoriteChat), archived:marked(api.isArchivedChat),
             date:api.getChatTimestamp(row), preview:String(row.mes || '').slice(0,200),
             count:row.chat_items, size:row.file_size};
@@ -448,14 +471,14 @@ export function mountChatBar(chat, api) {
             if (item.archived !== archived || !item.key.includes(query)) continue;
             const button = document.createElement('button');
             button.type = 'button';
-            button.className = 'sideBarItem';
+            button.className = 'ccp-chat-row';
             button.setAttribute('aria-current',String(item.name === active));
             button.title = item.name;
-            button.innerHTML = '<span class="chatNameContainer"><span class="chatName"></span><small></small></span><span class="chatMessageContainer"><span class="chatMessage"></span><small class="chatStats"></small></span>';
-            button.querySelector('.chatName').textContent = (item.star ? '★ ' : '') + item.name;
+            button.innerHTML = '<span class="ccp-name-line"><span class="ccp-name"></span><small></small></span><span class="ccp-message-line"><span class="ccp-message"></span><small class="ccp-stats"></small></span>';
+            button.querySelector('.ccp-name').textContent = (item.star ? '★ ' : '') + item.name;
             if (item.date > 0 && item.date < 8.64e15) button.querySelector('small').textContent = formatter.format(item.date);
-            button.querySelector('.chatMessage').textContent = item.preview;
-            button.querySelector('.chatStats').textContent = [item.count != null ? '💬 '+item.count : '',item.size].filter(Boolean).join(' · ');
+            button.querySelector('.ccp-message').textContent = item.preview;
+            button.querySelector('.ccp-stats').textContent = [item.count != null ? '💬 '+item.count : '',item.size].filter(Boolean).join(' · ');
             button.onclick = () => switchTo(item.name);
             fragment.append(button);
         }
@@ -590,21 +613,23 @@ export function mountChatBar(chat, api) {
     function valid(ticket) {
         return ticket === generation && current === chatKey(context()) && bar.isConnected;
     }
+    const groupModule = () => import('../../../group-chats.js');
+    async function readChats(ctx) {
+        if (ctx.groupId) return (await groupModule()).getGroupPastChats(ctx.groupId);
+        const native = await api.getScriptModule();
+        return typeof native?.getPastCharacterChats === 'function'
+            ? native.getPastCharacterChats(ctx.characterId)
+            : api.fetchCharacterChats(ctx.characters[ctx.characterId].avatar);
+    }
+    function describeRows(data,ctx) {
+        return data.filter(row => row?.file_name).map(row => record(row,ctx))
+            .sort((a,b) => b.star - a.star || b.date - a.date);
+    }
     async function load(ctx, ticket) {
-        let data;
         try {
-            if (ctx.groupId) {
-                const groupApi = await import('../../../group-chats.js');
-                data = await groupApi.getGroupPastChats(ctx.groupId);
-            } else {
-                const native = await api.getScriptModule();
-                data = typeof native?.getPastCharacterChats === 'function'
-                    ? await native.getPastCharacterChats(ctx.characterId)
-                    : await api.fetchCharacterChats(ctx.characters[ctx.characterId].avatar);
-            }
+            const data = await readChats(ctx);
             if (!valid(ticket)) return;
-            items = data.filter(row => row?.file_name).map(row => record(row,ctx))
-                .sort((a,b) => b.star - a.star || b.date - a.date);
+            items = describeRows(data,ctx);
         } catch {
             if (!valid(ticket)) return;
             const group = ctx.groups?.find(group => group.id === ctx.groupId);
@@ -624,7 +649,7 @@ export function mountChatBar(chat, api) {
         const ctx = context();
         const active = ctx.getCurrentChatId?.();
         const inChat = Boolean(ctx.groupId) || ctx.characterId != null;
-        const visible = (inChat || Boolean(active)) && !chat.querySelector('.welcomePanel');
+        const visible = api.barEnabled() && (inChat || Boolean(active)) && !chat.querySelector('.welcomePanel');
         if (!visible) {
             if (toolbar.isConnected) {
                 generation++;
@@ -639,6 +664,7 @@ export function mountChatBar(chat, api) {
             shell.insertBefore(toolbar,chat);
             document.body.append(side);
         }
+        placeClose();
         toolbar.toggleAttribute('data-moving',document.body.classList.contains('movingUI'));
         const key = chatKey(ctx);
         const language = api.getLanguage();
@@ -695,7 +721,13 @@ export function mountChatBar(chat, api) {
         });
     }
 
-    for (const [key,id] of Object.entries({manager:'option_select_chat',create:'option_start_new_chat',close:'option_close_chat'})) {
+    fields.manager.onclick = () => {
+        if (generating()) return warn('wait');
+        if (!valid(generation) || busy) return;
+        openHistory({...api,context,readChats,describeRows,groupModule,generating,switchTo,
+            create:()=>fields.create.click(), onClose:()=>sync(true)});
+    };
+    for (const [key,id] of Object.entries({create:'option_start_new_chat',close:'option_close_chat'})) {
         get(key).onclick = () => perform(() => {
             const target = document.getElementById(id);
             if (!target) throw new Error('Missing native command');
@@ -718,7 +750,11 @@ export function mountChatBar(chat, api) {
     const on = (name, fn) => { if (events?.[name]) ctx.eventSource?.on(events[name],fn); };
     for (const name of ['CHAT_CHANGED','CHAT_RENAMED','CHAT_DELETED','GROUP_CHAT_DELETED','CHAT_CREATED',
         'GROUP_CHAT_CREATED','CHARACTER_RENAMED','APP_READY']) {
-        on(name, () => { api.invalidateRecent(); sync(true); });
+        on(name, () => {
+            api.invalidateRecent();
+            if (name.endsWith('_DELETED') && document.querySelector('ms-ccp-history')) return;
+            sync(true);
+        });
     }
     on('ONLINE_STATUS_CHANGED', () => { if (!profiles.hidden) status(); });
     // If the standalone plugin mounts later, leave its controls and IDs to it.

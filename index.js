@@ -1,4 +1,4 @@
-import { mountChatBar } from './chat-bar.js';
+import { mountChatBar } from './chat-bar.js?v=0.10.1';
 
 const EXTENSION_NAME = 'MistraelSL Character Chat Pills';
 const PANEL_CLASS = 'character-chat-pills';
@@ -1488,21 +1488,91 @@ function subscribeToNativeEvents() {
     }
 }
 
+function createToolbarSetting() {
+    const key = 'MistraelSL_CharacterChatPills';
+    const context = globalThis.SillyTavern?.getContext?.();
+    const nativeSettings = context?.extensionSettings && typeof context.saveSettingsDebounced === 'function';
+    const block = document.createElement('div');
+    block.id = 'ms-ccp-settings';
+    block.className = 'extension_container';
+    block.innerHTML = `
+        <div class="inline-drawer">
+            <div class="inline-drawer-toggle inline-drawer-header">
+                <b>MistraelSL Character Chat Pills</b>
+                <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+            </div>
+            <div class="inline-drawer-content">
+                <label class="checkbox_label" for="ms-ccp-show-bar">
+                    <input type="checkbox" role="switch" id="ms-ccp-show-bar">
+                    <span></span>
+                </label>
+            </div>
+        </div>`;
+    const toggle = block.querySelector('input');
+    toggle.checked = nativeSettings
+        ? context.extensionSettings[key]?.showBar !== false
+        : localStorage.getItem(key + '_showBar') !== '0';
+    function mount() {
+        const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings');
+        if (host && !block.isConnected && !document.getElementById(block.id)) host.append(block);
+        block.querySelector('span').textContent = getLanguage() === 'ru'
+            ? 'Показывать верхнюю панель в чате' : 'Show the top toolbar in chats';
+    }
+    toggle.addEventListener('change', () => {
+        if (nativeSettings) {
+            const settings = context.extensionSettings[key] ??= {};
+            settings.showBar = toggle.checked;
+            context.saveSettingsDebounced();
+        } else {
+            localStorage.setItem(key + '_showBar', toggle.checked ? '1' : '0');
+        }
+    });
+    mount();
+    const ready = (context?.eventTypes ?? context?.event_types)?.APP_READY;
+    if (ready) context.eventSource?.on(ready, mount);
+    return { toggle, mount };
+}
+
 function initialize() {
     scanWelcomePanels();
     subscribeToNativeEvents();
     const chat = document.getElementById('chat');
+    const setting = createToolbarSetting();
     const syncBar = mountChatBar(chat, {
+        barEnabled: () => setting.toggle.checked,
         getLanguage, getScriptModule, fetchCharacterChats, askForName, confirmAction, invalidateRecent,
-        isArchivedChat, isFavoriteChat, getChatTimestamp,
+        isArchivedChat, isFavoriteChat, getChatTimestamp, requestJson,
+        setArchived(owner, names, archived) {
+            for (const name of names) {
+                for (const filename of [name, name+'.jsonl']) {
+                    const key = getChatKey(owner,filename);
+                    if (archived) archivedChats.add(key);
+                    else archivedChats.delete(key);
+                }
+            }
+            saveStringSet(ARCHIVED_CHATS_KEY,archivedChats);
+        },
+        clearMarks(owner,names) {
+            for (const name of names) {
+                for (const filename of [name, name+'.jsonl']) {
+                    const key = getChatKey(owner,filename);
+                    archivedChats.delete(key);
+                    favoriteChats.delete(key);
+                }
+            }
+            saveStringSet(ARCHIVED_CHATS_KEY,archivedChats);
+            saveStringSet(FAVORITE_CHATS_KEY,favoriteChats);
+        },
     });
 
+    setting.toggle.addEventListener('change', () => syncBar(true));
     let activeLanguage = getLanguage();
     const updateLanguage = () => {
         const language = getLanguage();
         if (language === activeLanguage) return;
 
         activeLanguage = language;
+        setting.mount();
         dateFormatters.clear();
         closeChatModal();
         document.querySelectorAll('.welcomePanel').forEach(panel => {
